@@ -25,7 +25,7 @@ public:
 	juce::String scriptTargetName;
 	juce::var scriptObject;
 	//var liveScriptObject;
-	bool scriptObjectIsDirty;
+	std::atomic<bool> scriptObjectIsDirty;
 
 	juce::SpinLock scriptObjectLock;
 
@@ -53,6 +53,9 @@ public:
 
 	template<class T>
 	static T* getObjectFromJS(const juce::var::NativeFunctionArgs & a);
+
+private:
+	void refreshScriptObject(juce::var parent, bool force);
 };
 
 template<class T>

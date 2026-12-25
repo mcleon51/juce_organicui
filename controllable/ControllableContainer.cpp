@@ -95,22 +95,26 @@ void ControllableContainer::clear() {
 	queuedNotifier.cancelPendingUpdate();
 	queuedNotifier.clearQueue();
 
-	for (auto& c : controllables)
 	{
-		if (c == nullptr) continue;
-		c->removeControllableListener(this);
-		if (c->type != c->TRIGGER) ((Parameter*)c)->removeParameterListener(this);
+		// A control can detach structure listeners on another container during teardown.
+		OwnedArray<Controllable, CriticalSection> removedControls;
+		controllables.swapWith(removedControls);
+		for (auto* c : removedControls)
+		{
+			if (c == nullptr) continue;
+			c->removeControllableListener(this);
+			if (c->type != c->TRIGGER) ((Parameter*)c)->removeParameterListener(this);
+		}
 	}
 
-	controllables.clear();
-
-	for (auto& cc : controllableContainers)
+	Array<WeakReference<ControllableContainer>, CriticalSection> removedContainers;
+	controllableContainers.swapWith(removedContainers);
+	for (auto& cc : removedContainers)
 	{
 		if (cc.wasObjectDeleted() || cc == nullptr) continue;
 		cc->removeControllableContainerListener(this);
 	}
 
-	controllableContainers.clear();
 	ownedContainers.clear();
 
 	isClearing = false;
@@ -1267,30 +1271,38 @@ void ControllableContainer::updateScriptObjectInternal(var parent)
 {
 	ScriptTarget::updateScriptObjectInternal(parent);
 
-	bool transferToParent = !parent.isVoid();
+	auto* object = scriptObject.getDynamicObject();
+	auto* destination = parent.isVoid() ? object : parent.getDynamicObject();
+	if (destination == nullptr) return;
 
-	for (auto& cc : controllableContainers)
+	const auto publishChild = [destination](const auto& reference)
 	{
-		if (cc == nullptr || cc.wasObjectDeleted() || cc->shortName.isEmpty()) continue;
-		if (!cc->includeInScriptObject) continue;
+		auto* child = reference.get();
+		if (child == nullptr || child->shortName.isEmpty() || !child->includeInScriptObject) return;
 
-		if (transferToParent) parent.getDynamicObject()->setProperty(cc->shortName, cc->getScriptObject());
-		else scriptObject.getDynamicObject()->setProperty(cc->shortName, cc->getScriptObject());
+		const Identifier name(child->shortName);
+		const auto childObject = child->getScriptObject();
+		if (reference != nullptr) destination->setProperty(name, childObject);
+	};
 
+	// The locks protect attached children from concurrent removal. Iterate copies
+	// because a script-object listener can also change the tree during the refresh.
+	{
+		const ScopedLock lock(controllableContainers.getLock());
+		const auto children = controllableContainers;
+		for (const auto& child : children) publishChild(child);
 	}
 
-	for (auto& c : controllables)
 	{
-		if (c == nullptr || c->shortName.isEmpty()) return;
-		if (!c->includeInScriptObject) continue;
-		if (transferToParent) parent.getDynamicObject()->setProperty(c->shortName, c->getScriptObject());
-		else scriptObject.getDynamicObject()->setProperty(c->shortName, c->getScriptObject());
+		const ScopedLock lock(controllables.getLock());
+		Array<WeakReference<Controllable>> children;
+		children.ensureStorageAllocated(controllables.size());
+		for (auto* child : controllables) children.add(child);
+		for (const auto& child : children) publishChild(child);
 	}
 
-
-	scriptObject.getDynamicObject()->setProperty("name", shortName);
-	scriptObject.getDynamicObject()->setProperty("niceName", niceName);
-
+	object->setProperty("name", shortName);
+	object->setProperty("niceName", niceName);
 }
 
 var ControllableContainer::getChildFromScript(const var::NativeFunctionArgs& a)

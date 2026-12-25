@@ -21,18 +21,25 @@ ScriptTarget::~ScriptTarget()
 
 var ScriptTarget::getScriptObject()
 {
-	if (scriptObjectIsDirty) updateScriptObject();
-	return scriptObject;
+	const auto object = scriptObject;
+	refreshScriptObject({}, false);
+	return object;
 }
 
 void ScriptTarget::updateScriptObject(var parent)
 {
-	scriptObjectLock.enter();
-	//liveScriptObject = scriptObject.clone(); //is there a bettery way to deal with updating without recreating an object each time ?
-	updateScriptObjectInternal(parent);
-	scriptObjectLock.exit();
+	refreshScriptObject(parent, true);
+}
 
-	scriptObjectIsDirty = false;
+void ScriptTarget::refreshScriptObject(var parent, bool force)
+{
+	{
+		const SpinLock::ScopedLockType lock(scriptObjectLock);
+		// Consume the current invalidation before walking the tree. New edits stay pending.
+		if (!scriptObjectIsDirty.exchange(false) && !force) return;
+		updateScriptObjectInternal(parent);
+	}
+
 	scriptTargetListeners.call(&ScriptTargetListener::scriptObjectUpdated, this);
 }
 
