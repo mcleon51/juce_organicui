@@ -83,6 +83,11 @@ public:
 	FloatParameter* altScaleFactor;
 	EnumParameter* defaultEasing;
 
+	ControllableContainer vstCC;
+	StringParameter* vstFoldersData;
+	Trigger* rescanVstPlugins;
+	StringParameter* vstScanStatus;
+
 	ControllableContainer launchArguments;
 
 	KeyMappingsContainer keyMappingsCC;

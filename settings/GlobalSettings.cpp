@@ -10,6 +10,7 @@
 
 #include "JuceHeader.h"
 #include "GlobalSettings.h"
+#include "Common/VST/VSTPluginManager.h"
 
 juce_ImplementSingleton(GlobalSettings)
 
@@ -67,6 +68,7 @@ GlobalSettings::GlobalSettings() :
 	interfaceCC("Interface"),
 	saveLoadCC("Save and Load"),
 	editingCC("Editing"),
+	vstCC("VST Plugins"),
 	launchArguments("Launch Arguments")
 {
 
@@ -165,6 +167,20 @@ GlobalSettings::GlobalSettings() :
 	defaultEasing->resetValue();
 
 	addChildControllableContainer(&editingCC);
+
+	vstFoldersData = vstCC.addStringParameter("Folders Data", "Configured VST scan folders", "[]");
+	vstFoldersData->hideInEditor = true;
+	rescanVstPlugins = vstCC.addTrigger("Rescan", "Scan the configured VST folders");
+	vstScanStatus = vstCC.addStringParameter("Status", "VST scan status", "Not scanned");
+	vstScanStatus->setControllableFeedbackOnly(true);
+	vstCC.customGetEditorFunc = [this](bool isRoot, Array<ControllableContainer*>)
+	{
+		return (InspectableEditor*)new GenericComponentEditor(&vstCC, new VSTSettingsEditor(), isRoot);
+	};
+	addChildControllableContainer(&vstCC);
+	VSTPluginManager::getInstance();
+	vstScanStatus->setValue(String(VSTPluginManager::getInstance()->knownPlugins.getNumTypes()) + " plugins found");
+
 	addChildControllableContainer(OSCRemoteControl::getInstance());
 	addChildControllableContainer(&keyMappingsCC);
 
@@ -259,6 +275,10 @@ void GlobalSettings::onControllableFeedbackUpdate(ControllableContainer* cc, Con
 	else if (c == updateChannel && !cc->isCurrentlyLoadingData)
 	{
 		AppUpdater::getInstance()->run();
+	}
+	else if (c == rescanVstPlugins)
+	{
+		VSTPluginManager::getInstance()->startScan();
 	}
 
 
